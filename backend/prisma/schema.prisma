@@ -1,0 +1,308 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  EMPLOYEE
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+  PENDING
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+  CHANNEL
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  AUDIO
+  VIDEO
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ParticipantStatus {
+  INVITED
+  ACCEPTED
+  DECLINED
+}
+
+model Department {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  users       User[]
+
+  @@map("departments")
+}
+
+model User {
+  id             String          @id @default(uuid())
+  employeeId     String          @unique
+  fullName       String
+  email          String          @unique
+  phone          String?
+  departmentId   String?
+  department     Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  jobTitle       String?
+  role           Role            @default(EMPLOYEE)
+  status         UserStatus      @default(ACTIVE)
+  passwordHash   String
+  profilePicture String?
+  bio            String?
+  location       String?
+  joiningDate    DateTime?
+  lastSeen       DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  sentMessages        Message[]            @relation("MessageSender")
+  conversationMembers ConversationMember[]
+  messageReads        MessageRead[]
+  messageReactions    MessageReaction[]
+  notifications       Notification[]
+  uploadedFiles       File[]
+  auditLogs           AuditLog[]
+  meetingParticipants MeetingParticipant[]
+  meetingsCreated     Meeting[]            @relation("MeetingCreator")
+  createdGroups       Conversation[]       @relation("GroupCreator")
+  sessions            Session[]
+
+  @@index([departmentId])
+  @@index([role])
+  @@index([status])
+  @@map("users")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshToken String   @unique
+  ip           String?
+  userAgent    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Conversation {
+  id          String           @id @default(uuid())
+  type        ConversationType
+  name        String?
+  description String?
+  picture     String?
+  createdById String?
+  createdBy   User?            @relation("GroupCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  members ConversationMember[]
+  messages Message[]
+  files    File[]
+
+  @@index([type])
+  @@index([createdById])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           MemberRole   @default(MEMBER)
+  joinedAt       DateTime     @default(now())
+  lastReadAt     DateTime?
+  isPinned       Boolean      @default(false)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id              String       @id @default(uuid())
+  conversationId  String
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId        String
+  sender          User         @relation("MessageSender", fields: [senderId], references: [id])
+  type            MessageType  @default(TEXT)
+  content         String?
+  mediaUrl        String?
+  mediaKey        String?
+  fileName        String?
+  fileSize        Int?
+  fileMime        String?
+  replyToId       String?
+  replyTo         Message?     @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies         Message[]    @relation("MessageReply")
+  forwardedFromId String?
+  deletedAt       DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  reads     MessageRead[]
+  reactions MessageReaction[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@index([type])
+  @@map("messages")
+}
+
+model MessageRead {
+  id        String   @id @default(uuid())
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt    DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@map("message_reads")
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid())
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, userId, emoji])
+  @@map("message_reactions")
+}
+
+model File {
+  id             String       @id @default(uuid())
+  name           String
+  key            String       @unique
+  size           Int
+  mime           String
+  uploadedById   String
+  uploadedBy     User         @relation(fields: [uploadedById], references: [id])
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  description    String?
+  createdAt      DateTime     @default(now())
+
+  @@index([uploadedById])
+  @@index([conversationId])
+  @@map("files")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model Meeting {
+  id          String          @id @default(uuid())
+  title       String
+  description String?
+  date        DateTime
+  startTime   DateTime
+  endTime     DateTime
+  timezone    String          @default("UTC")
+  status      MeetingStatus   @default(SCHEDULED)
+  canShareScreen Boolean @default(true)
+  canMic Boolean @default(true)
+  canCam Boolean @default(true)
+  jitsiRoom   String          @unique
+  meetingLink String?
+  createdById String
+  createdBy   User            @relation("MeetingCreator", fields: [createdById], references: [id])
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  participants MeetingParticipant[]
+
+  @@index([createdById])
+  @@index([date])
+  @@index([status])
+  @@map("meetings")
+}
+
+model MeetingParticipant {
+  id            String            @id @default(uuid())
+  meetingId     String
+  meeting       Meeting           @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        ParticipantStatus @default(INVITED)
+  canShareScreen Boolean           @default(true)
+  canMic        Boolean           @default(true)
+  canCam        Boolean           @default(true)
+  attendedAt    DateTime?
+
+  @@unique([meetingId, userId])
+  @@map("meeting_participants")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String?
+  entityId  String?
+  ip        String?
+  userAgent String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}

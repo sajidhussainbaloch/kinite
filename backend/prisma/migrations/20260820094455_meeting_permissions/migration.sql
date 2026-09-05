@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "meetings" ADD COLUMN     "canCam" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN     "canMic" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN     "canShareScreen" BOOLEAN NOT NULL DEFAULT true;
